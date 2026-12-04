@@ -9,6 +9,16 @@ declare global {
   }
 }
 
+const YT_DEBUG =
+  import.meta.env.DEV ||
+  (typeof window !== 'undefined' && window.localStorage?.getItem('yt_debug') === '1');
+
+function debugLog(...args: unknown[]) {
+  if (YT_DEBUG) {
+    console.log('[YouTubeSyncPlayer]', ...args);
+  }
+}
+
 let ytApiPromise: Promise<void> | null = null;
 
 function loadYouTubeIframeAPI(): Promise<void> {
@@ -17,7 +27,7 @@ function loadYouTubeIframeAPI(): Promise<void> {
   }
   if (ytApiPromise) return ytApiPromise;
 
-  ytApiPromise = new Promise((resolve) => {
+  ytApiPromise = new Promise((resolve, reject) => {
     const prev = window.onYouTubeIframeAPIReady;
     window.onYouTubeIframeAPIReady = () => {
       prev?.();
@@ -26,6 +36,10 @@ function loadYouTubeIframeAPI(): Promise<void> {
     const script = document.createElement('script');
     script.src = 'https://www.youtube.com/iframe_api';
     script.async = true;
+    script.onerror = () => {
+      ytApiPromise = null;
+      reject(new Error('Failed to load YouTube IFrame Player API.'));
+    };
     document.head.appendChild(script);
   });
 
@@ -56,58 +70,109 @@ export function YouTubeSyncPlayer({
   const [ready, setReady] = useState(false);
   const [ytError, setYtError] = useState<string | null>(null);
   const lastVideoIdRef = useRef<string | null>(null);
+
   const playbackRef = useRef<PlaybackState | null>(playback);
   playbackRef.current = playback;
+
+  const isHostRef = useRef(isHost);
+  isHostRef.current = isHost;
+
+  const onTrackEndedRef = useRef(onTrackEnded);
+  onTrackEndedRef.current = onTrackEnded;
+
+  const audioUnlockedRef = useRef(audioUnlocked);
+  audioUnlockedRef.current = audioUnlocked;
+
+  const isMutedRef = useRef(isMuted);
+  isMutedRef.current = isMuted;
+
+  const volumeRef = useRef(volume);
+  volumeRef.current = volume;
+
+  const applyAudioSettings = (p: any) => {
+    if (!p) return;
+    try {
+      p.setVolume?.(volumeRef.current);
+      if (isMutedRef.current || !audioUnlockedRef.current) {
+        p.mute?.();
+      } else {
+        p.unMute?.();
+      }
+    } catch {
+      // ignore transient YT player errors
+    }
+  };
 
   // Initialize YT.Player once
   useEffect(() => {
     let mounted = true;
-    loadYouTubeIframeAPI().then(() => {
-      if (!mounted || !containerRef.current) return;
+    loadYouTubeIframeAPI()
+      .then(() => {
+        if (!mounted || !containerRef.current) return;
 
-      const el = document.createElement('div');
-      containerRef.current.innerHTML = '';
-      containerRef.current.appendChild(el);
+        const el = document.createElement('div');
+        containerRef.current.innerHTML = '';
+        containerRef.current.appendChild(el);
 
-      playerRef.current = new window.YT.Player(el, {
-        width: '100%',
-        height: '100%',
-        videoId: playbackRef.current?.currentYoutubeId || undefined,
-        playerVars: {
-          autoplay: 0,
-          controls: 0,
-          disablekb: 1,
-          modestbranding: 1,
-          rel: 0,
-          playsinline: 1,
-          origin: window.location.origin,
-        },
-        events: {
-          onReady: () => {
-            if (!mounted) return;
-            setReady(true);
+        playerRef.current = new window.YT.Player(el, {
+          width: 768,
+          height: 432,
+          videoId: playbackRef.current?.currentYoutubeId || undefined,
+          playerVars: {
+            autoplay: playbackRef.current?.isPlaying ? 1 : 0,
+            mute: audioUnlockedRef.current && !isMutedRef.current ? 0 : 1,
+            controls: 0,
+            disablekb: 1,
+            modestbranding: 1,
+            rel: 0,
+            playsinline: 1,
+            origin: window.location.origin,
           },
-          onStateChange: (event: any) => {
-            if (event.data === window.YT.PlayerState.ENDED) {
-              const pb = playbackRef.current;
-              if (pb && isHost) {
-                onTrackEnded(pb.playbackVersion);
+          events: {
+            onReady: (event: any) => {
+              if (!mounted) return;
+              const iframe: HTMLIFrameElement | null = event?.target?.getIframe?.() ?? null;
+              if (iframe) {
+                iframe.style.width = '100%';
+                iframe.style.height = '100%';
+                iframe.style.display = 'block';
+                iframe.style.border = '0';
+                iframe.setAttribute(
+                  'allow',
+                  'autoplay; encrypted-media; picture-in-picture'
+                );
               }
-            }
+              applyAudioSettings(event?.target);
+              debugLog('onReady');
+              setReady(true);
+            },
+            onStateChange: (event: any) => {
+              debugLog('onStateChange', event.data);
+              if (event.data === window.YT.PlayerState.ENDED) {
+                const pb = playbackRef.current;
+                if (pb && isHostRef.current) {
+                  onTrackEndedRef.current(pb.playbackVersion);
+                }
+              }
+            },
+            onError: (event: any) => {
+              const code = event.data;
+              debugLog('onError', code);
+              if (code === 100) {
+                setYtError('This video was deleted or marked private.');
+              } else if (code === 101 || code === 150) {
+                setYtError('The video owner disabled playback on external sites.');
+              } else {
+                setYtError('Unable to play this YouTube video.');
+              }
+            },
           },
-          onError: (event: any) => {
-            const code = event.data;
-            if (code === 100) {
-              setYtError('This video was deleted or marked private.');
-            } else if (code === 101 || code === 150) {
-              setYtError('The video owner disabled playback on external sites.');
-            } else {
-              setYtError('Unable to play this YouTube video.');
-            }
-          },
-        },
+        });
+      })
+      .catch((err: any) => {
+        if (!mounted) return;
+        setYtError(err?.message || 'Could not load YouTube Player.');
       });
-    });
 
     return () => {
       mounted = false;
@@ -124,19 +189,10 @@ export function YouTubeSyncPlayer({
   useEffect(() => {
     const p = playerRef.current;
     if (!ready || !p) return;
-    try {
-      p.setVolume(volume);
-      if (isMuted || !audioUnlocked) {
-        p.mute();
-      } else {
-        p.unMute();
-      }
-    } catch {
-      // ignore
-    }
+    applyAudioSettings(p);
   }, [ready, volume, isMuted, audioUnlocked]);
 
-  // Sync video & playback state
+  // Sync video & playback state (also re-runs on audioUnlocked to recover from blocked autoplay)
   useEffect(() => {
     const p = playerRef.current;
     if (!ready || !p || !playback) return;
@@ -161,22 +217,35 @@ export function YouTubeSyncPlayer({
     if (lastVideoIdRef.current !== videoId) {
       lastVideoIdRef.current = videoId;
       setYtError(null);
-      if (playback.isPlaying) {
-        p.loadVideoById({ videoId, startSeconds: targetSec });
-      } else {
-        p.cueVideoById({ videoId, startSeconds: targetSec });
+      try {
+        // Ensure mute state is applied before loading so browser allows muted autoplay
+        applyAudioSettings(p);
+        if (playback.isPlaying) {
+          p.loadVideoById({ videoId, startSeconds: targetSec });
+          p.playVideo?.();
+        } else {
+          p.cueVideoById({ videoId, startSeconds: targetSec });
+        }
+      } catch {
+        // ignore transient YT player errors
       }
       return;
     }
 
     try {
+      applyAudioSettings(p);
       const currentSec = p.getCurrentTime?.() || 0;
       if (Math.abs(currentSec - targetSec) > 1.8) {
         p.seekTo(targetSec, true);
       }
 
       const ytState = p.getPlayerState?.();
-      if (playback.isPlaying && ytState !== window.YT.PlayerState.PLAYING && ytState !== window.YT.PlayerState.BUFFERING) {
+      if (
+        playback.isPlaying &&
+        ytState !== window.YT.PlayerState.PLAYING &&
+        ytState !== window.YT.PlayerState.BUFFERING
+      ) {
+        debugLog('sync triggering playVideo from state:', ytState);
         p.playVideo();
       } else if (!playback.isPlaying && ytState === window.YT.PlayerState.PLAYING) {
         p.pauseVideo();
@@ -184,9 +253,9 @@ export function YouTubeSyncPlayer({
     } catch {
       // ignore transient YT player errors
     }
-  }, [ready, playback]);
+  }, [ready, playback, audioUnlocked]);
 
-  // Periodic drift correction every 3s while playing
+  // Periodic drift correction & blocked-autoplay recovery every 3s while playing
   useEffect(() => {
     if (!ready) return;
     const timer = setInterval(() => {
@@ -194,6 +263,16 @@ export function YouTubeSyncPlayer({
       const pb = playbackRef.current;
       if (!p || !pb || !pb.isPlaying || !pb.currentYoutubeId) return;
       try {
+        const ytState = p.getPlayerState?.();
+        if (
+          ytState !== window.YT.PlayerState.PLAYING &&
+          ytState !== window.YT.PlayerState.BUFFERING
+        ) {
+          debugLog('interval recovering playback from state:', ytState);
+          applyAudioSettings(p);
+          p.playVideo?.();
+        }
+
         const expected =
           pb.currentPositionSec + Math.max(0, (Date.now() - pb.serverTimeMs) / 1000);
         const actual = p.getCurrentTime?.() || 0;
@@ -208,8 +287,33 @@ export function YouTubeSyncPlayer({
     return () => clearInterval(timer);
   }, [ready]);
 
+  const handleUnlockClick = () => {
+    onUnlockAudio();
+    const p = playerRef.current;
+    const pb = playbackRef.current;
+    if (ready && p) {
+      try {
+        p.setVolume?.(volumeRef.current);
+        if (!isMutedRef.current) {
+          p.unMute?.();
+        }
+        if (pb?.isPlaying && pb.currentYoutubeId) {
+          const expected =
+            pb.currentPositionSec + Math.max(0, (Date.now() - pb.serverTimeMs) / 1000);
+          const actual = p.getCurrentTime?.() || 0;
+          if (Math.abs(actual - expected) > 1.8) {
+            p.seekTo?.(expected, true);
+          }
+          p.playVideo?.();
+        }
+      } catch {
+        // ignore
+      }
+    }
+  };
+
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#06040a] select-none">
+    <div className="relative h-full w-full bg-[#06040a] select-none">
       {/* Actual YouTube IFrame Container */}
       <div
         ref={containerRef}
@@ -244,7 +348,7 @@ export function YouTubeSyncPlayer({
       {/* Browser Autoplay / Audio Unlock Gate */}
       {playback?.currentYoutubeId && !audioUnlocked && (
         <button
-          onClick={onUnlockAudio}
+          onClick={handleUnlockClick}
           className="absolute inset-0 flex flex-col items-center justify-center bg-black/70 backdrop-blur-sm transition hover:bg-black/60"
         >
           <div className="flex items-center gap-3 rounded-full border border-amber-400/50 bg-gradient-to-r from-red-900/90 to-amber-700/90 px-6 py-3 text-sm font-semibold text-white shadow-2xl">

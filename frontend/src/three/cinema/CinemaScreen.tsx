@@ -65,9 +65,7 @@ export function CinemaScreen({
         style={{
           width: '768px',
           height: '432px',
-          borderRadius: '4px',
-          overflow: 'hidden',
-          boxShadow: '0 0 60px rgba(139, 92, 246, 0.25)',
+          pointerEvents: 'auto',
         }}
       >
         <YouTubeSyncPlayer
