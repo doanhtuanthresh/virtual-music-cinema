@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { requireAuth } from '../middleware/auth.js';
 import { roomService } from '../services/roomService.js';
@@ -32,14 +32,15 @@ const joinRoomSchema = z.object({
   password: z.string().optional(),
 });
 
-function ensureUser(req: any) {
+function ensureUser(req: Request) {
+  const authUser = req.user!;
   return (
-    roomService.getUser(req.user.id) ||
+    roomService.getUser(authUser.id) ||
     roomService.upsertUser({
-      id: req.user.id,
-      username: req.user.username,
-      avatarUrl: req.user.avatarUrl,
-      isGuest: req.user.isGuest,
+      id: authUser.id,
+      username: authUser.username,
+      avatarUrl: authUser.avatarUrl,
+      isGuest: authUser.isGuest,
       isOnline: true,
       createdAt: new Date().toISOString(),
       lastActive: new Date().toISOString(),
