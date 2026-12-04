@@ -9,7 +9,10 @@ import {
   VolumeX,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { useCinemaStore } from '../../stores/cinemaStore';
+import {
+  getExpectedPlaybackPosition,
+  useCinemaStore,
+} from '../../stores/cinemaStore';
 
 interface BottomPlayerBarProps {
   isHost: boolean;
@@ -37,6 +40,7 @@ export function BottomPlayerBar({
   onVoteSkip,
 }: BottomPlayerBarProps) {
   const playback = useCinemaStore((s) => s.playback);
+  const playbackReceivedAt = useCinemaStore((s) => s.playbackReceivedAt);
   const room = useCinemaStore((s) => s.room);
   const skipVotes = useCinemaStore((s) => s.skipVotes);
   const volume = useCinemaStore((s) => s.volume);
@@ -52,19 +56,12 @@ export function BottomPlayerBar({
 
   useEffect(() => {
     const update = () => {
-      if (!playback) {
-        setDisplayPos(0);
-        return;
-      }
-      const elapsed = playback.isPlaying
-        ? Math.max(0, (Date.now() - playback.serverTimeMs) / 1000)
-        : 0;
-      setDisplayPos(playback.currentPositionSec + elapsed);
+      setDisplayPos(getExpectedPlaybackPosition(playback, playbackReceivedAt));
     };
     update();
     const timer = setInterval(update, 500);
     return () => clearInterval(timer);
-  }, [playback]);
+  }, [playback, playbackReceivedAt]);
 
   const song = playback?.currentSong;
   const duration = song?.durationSeconds || 0;

@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { Volume2 } from 'lucide-react';
+import {
+  getExpectedPlaybackPosition,
+  useCinemaStore,
+} from '../../stores/cinemaStore';
 import { PlaybackState } from '../../types';
 
 declare global {
@@ -80,8 +84,13 @@ export function YouTubeSyncPlayer({
   const retriedVideoIdRef = useRef<string | null>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const playbackReceivedAt = useCinemaStore((s) => s.playbackReceivedAt);
+
   const playbackRef = useRef<PlaybackState | null>(playback);
   playbackRef.current = playback;
+
+  const playbackReceivedAtRef = useRef<number>(playbackReceivedAt);
+  playbackReceivedAtRef.current = playbackReceivedAt;
 
   const isHostRef = useRef(isHost);
   isHostRef.current = isHost;
@@ -136,13 +145,10 @@ export function YouTubeSyncPlayer({
     setReady(false);
     setYtError(null);
 
-    const startSeconds = initialPb?.isPlaying
-      ? Math.max(
-          0,
-          initialPb.currentPositionSec +
-            Math.max(0, (Date.now() - initialPb.serverTimeMs) / 1000)
-        )
-      : initialPb?.currentPositionSec || 0;
+    const startSeconds = getExpectedPlaybackPosition(
+      initialPb,
+      playbackReceivedAtRef.current
+    );
 
     loadYouTubeIframeAPI()
       .then(() => {
@@ -277,10 +283,7 @@ export function YouTubeSyncPlayer({
       return;
     }
 
-    const elapsedSinceServer = playback.isPlaying
-      ? Math.max(0, (Date.now() - playback.serverTimeMs) / 1000)
-      : 0;
-    const targetSec = playback.currentPositionSec + elapsedSinceServer;
+    const targetSec = getExpectedPlaybackPosition(playback, playbackReceivedAt);
 
     if (lastVideoIdRef.current !== videoId) {
       lastVideoIdRef.current = videoId;
@@ -320,7 +323,7 @@ export function YouTubeSyncPlayer({
     } catch {
       // ignore transient YT player errors
     }
-  }, [ready, playback, audioUnlocked]);
+  }, [ready, playback, playbackReceivedAt, audioUnlocked]);
 
   // Periodic drift correction & blocked-autoplay recovery every 3s while playing
   useEffect(() => {
@@ -341,8 +344,10 @@ export function YouTubeSyncPlayer({
           p.playVideo?.();
         }
 
-        const expected =
-          pb.currentPositionSec + Math.max(0, (Date.now() - pb.serverTimeMs) / 1000);
+        const expected = getExpectedPlaybackPosition(
+          pb,
+          playbackReceivedAtRef.current
+        );
         const actual = p.getCurrentTime?.() || 0;
         if (Math.abs(actual - expected) > 2.2) {
           p.seekTo(expected, true);
@@ -366,8 +371,10 @@ export function YouTubeSyncPlayer({
           p.unMute?.();
         }
         if (pb?.isPlaying && isValidYouTubeId(pb.currentYoutubeId)) {
-          const expected =
-            pb.currentPositionSec + Math.max(0, (Date.now() - pb.serverTimeMs) / 1000);
+          const expected = getExpectedPlaybackPosition(
+            pb,
+            playbackReceivedAtRef.current
+          );
           const actual = p.getCurrentTime?.() || 0;
           if (Math.abs(actual - expected) > 1.8) {
             p.seekTo?.(expected, true);

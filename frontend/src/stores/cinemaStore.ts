@@ -19,6 +19,7 @@ interface CinemaStore {
   seats: Seat[];
   queue: QueueItem[];
   playback: PlaybackState | null;
+  playbackReceivedAt: number;
   messages: ChatMessage[];
   skipVotes: SkipVoteState;
 
@@ -56,12 +57,22 @@ interface CinemaStore {
   resetRoom: () => void;
 }
 
+export function getExpectedPlaybackPosition(
+  playback: PlaybackState | null,
+  receivedAt: number
+): number {
+  if (!playback) return 0;
+  if (!playback.isPlaying || !receivedAt) return playback.currentPositionSec;
+  return playback.currentPositionSec + Math.max(0, (Date.now() - receivedAt) / 1000);
+}
+
 export const useCinemaStore = create<CinemaStore>((set) => ({
   room: null,
   members: [],
   seats: [],
   queue: [],
   playback: null,
+  playbackReceivedAt: 0,
   messages: [],
   skipVotes: { queueItemId: null, voterIds: [], requiredVotes: 1 },
 
@@ -85,6 +96,7 @@ export const useCinemaStore = create<CinemaStore>((set) => ({
       seats: state.seats,
       queue: state.queue,
       playback: state.playback,
+      playbackReceivedAt: Date.now(),
       messages: state.messages,
       skipVotes: state.skipVotes,
     }),
@@ -102,7 +114,7 @@ export const useCinemaStore = create<CinemaStore>((set) => ({
     })),
 
   setQueue: (queue) => set({ queue }),
-  setPlayback: (playback) => set({ playback }),
+  setPlayback: (playback) => set({ playback, playbackReceivedAt: Date.now() }),
   addMessage: (msg) =>
     set((s) => ({
       messages: [...s.messages.slice(-150), msg],
@@ -131,6 +143,7 @@ export const useCinemaStore = create<CinemaStore>((set) => ({
       seats: [],
       queue: [],
       playback: null,
+      playbackReceivedAt: 0,
       messages: [],
       skipVotes: { queueItemId: null, voterIds: [], requiredVotes: 1 },
       selectedProfileMember: null,
