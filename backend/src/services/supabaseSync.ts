@@ -31,7 +31,12 @@ export interface HydratedDatabase {
 
 function logErr(op: string, error: any) {
   if (error) {
-    console.error(`[SupabaseSync] ${op} failed:`, error.message || error);
+    console.error(`[SupabaseSync] ${op} failed:`, {
+      message: error.message || String(error),
+      code: error.code,
+      details: error.details,
+      hint: error.hint,
+    });
   }
 }
 

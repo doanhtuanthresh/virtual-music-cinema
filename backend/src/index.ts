@@ -3,6 +3,7 @@ import express from 'express';
 import helmet from 'helmet';
 import http from 'http';
 import { env, isSupabaseConfigured, validateStartupEnv } from './config/env.js';
+import { checkSupabaseConnectivity, supabaseDiagnostics } from './config/supabase.js';
 import { apiRateLimiter } from './middleware/rateLimit.js';
 import authRoutes from './routes/auth.js';
 import roomRoutes from './routes/rooms.js';
@@ -43,6 +44,7 @@ app.get('/api/health', (_req, res) => {
     environment: env.nodeEnv,
     persistence: isSupabaseConfigured ? 'supabase' : 'local-file',
     supabaseConfigured: isSupabaseConfigured,
+    supabase: supabaseDiagnostics,
     youtubeConfigured: Boolean(env.youtubeApiKey && !env.youtubeApiKey.includes('your-youtube')),
     corsOrigins: env.corsOrigins,
     timestamp: new Date().toISOString(),
@@ -57,6 +59,7 @@ const httpServer = http.createServer(app);
 setupSocketServer(httpServer);
 
 async function bootstrap() {
+  await checkSupabaseConnectivity();
   await roomService.init();
   httpServer.listen(env.port, '0.0.0.0', () => {
     console.log(
