@@ -11,12 +11,12 @@ interface CinemaSeatsProps {
   onSelectSeat: (seatId: string) => void;
 }
 
-const COLOR_AVAILABLE = new THREE.Color('#6b0f26');
+const COLOR_AVAILABLE = new THREE.Color('#a4133c');
 const COLOR_HOVERED = new THREE.Color('#f59e0b');
-const COLOR_OCCUPIED = new THREE.Color('#2e2842');
+const COLOR_OCCUPIED = new THREE.Color('#4a4368');
 const COLOR_HOST = new THREE.Color('#b45309');
 const COLOR_SELF = new THREE.Color('#dc2626');
-const COLOR_ARMREST = new THREE.Color('#18131d');
+const COLOR_ARMREST = new THREE.Color('#2b2433');
 
 export function CinemaSeats({
   seats,
@@ -149,7 +149,12 @@ export function CinemaSeats({
         onClick={handleClick}
       >
         <boxGeometry args={[0.64, 0.22, 0.6]} />
-        <meshStandardMaterial roughness={0.75} metalness={0.08} />
+        <meshStandardMaterial
+          roughness={0.55}
+          metalness={0.08}
+          emissive="#2a0a14"
+          emissiveIntensity={0.35}
+        />
       </instancedMesh>
 
       <instancedMesh
@@ -160,7 +165,12 @@ export function CinemaSeats({
         onClick={handleClick}
       >
         <boxGeometry args={[0.64, 0.78, 0.16]} />
-        <meshStandardMaterial roughness={0.75} metalness={0.08} />
+        <meshStandardMaterial
+          roughness={0.55}
+          metalness={0.08}
+          emissive="#2a0a14"
+          emissiveIntensity={0.35}
+        />
       </instancedMesh>
 
       <instancedMesh

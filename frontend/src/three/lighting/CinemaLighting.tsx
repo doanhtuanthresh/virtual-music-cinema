@@ -31,13 +31,27 @@ export function CinemaLighting({ isPlaying, graphicsMode }: CinemaLightingProps)
 
   return (
     <>
-      <ambientLight intensity={0.28} color="#2b1938" />
+      <ambientLight intensity={0.55} color="#4a2b5c" />
+
+      {/* Ceiling Downlights Over Seat Rows (no shadow casting for 60 FPS) */}
+      <pointLight
+        position={[0, 6, -2.5]}
+        intensity={10}
+        distance={graphicsMode === 'low' ? 12 : 16}
+        color="#ffd9a0"
+      />
+      <pointLight
+        position={[0, 6, 2.5]}
+        intensity={10}
+        distance={graphicsMode === 'low' ? 12 : 16}
+        color="#ffd9a0"
+      />
 
       {/* Warm Sconce Fill Lights */}
-      <pointLight position={[-8.6, 3.8, -4]} intensity={1.8} distance={14} color="#f59e0b" />
-      <pointLight position={[8.6, 3.8, -4]} intensity={1.8} distance={14} color="#f59e0b" />
-      <pointLight position={[-8.6, 4.2, 4]} intensity={1.4} distance={14} color="#d97706" />
-      <pointLight position={[8.6, 4.2, 4]} intensity={1.4} distance={14} color="#d97706" />
+      <pointLight position={[-8.6, 3.8, -4]} intensity={4} distance={20} color="#f59e0b" />
+      <pointLight position={[8.6, 3.8, -4]} intensity={4} distance={20} color="#f59e0b" />
+      <pointLight position={[-8.6, 4.2, 4]} intensity={4} distance={20} color="#d97706" />
+      <pointLight position={[8.6, 4.2, 4]} intensity={4} distance={20} color="#d97706" />
 
       {/* Subtle Purple Ceiling Accent */}
       <pointLight position={[0, 8.8, 1]} intensity={1.2} distance={18} color="#7c3aed" />
@@ -45,8 +59,8 @@ export function CinemaLighting({ isPlaying, graphicsMode }: CinemaLightingProps)
       {/* Screen Glow onto Stage & Front Rows */}
       <pointLight
         position={[0, 4.6, -9.5]}
-        intensity={isPlaying ? 4.2 : 1.5}
-        distance={22}
+        intensity={isPlaying ? 8 : 2.2}
+        distance={26}
         color={isPlaying ? '#a78bfa' : '#4c1d95'}
       />
 

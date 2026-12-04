@@ -86,10 +86,17 @@ export function CinemaScene({
       <Canvas
         dpr={graphicsMode === 'low' ? [0.75, 1] : [1, dpr]}
         camera={{ fov: 52, near: 0.1, far: 60, position: [0, 3.6, 7.6] }}
-        gl={{ antialias: graphicsMode === 'high', powerPreference: 'high-performance' }}
+        gl={{
+          antialias: graphicsMode === 'high',
+          powerPreference: 'high-performance',
+          toneMappingExposure: 1.25,
+        }}
+        onCreated={({ gl }) => {
+          gl.toneMappingExposure = 1.25;
+        }}
       >
         <color attach="background" args={['#050308']} />
-        <fog attach="fog" args={['#050308', 14, 34]} />
+        <fog attach="fog" args={['#0a0614', 18, 40]} />
 
         <PerformanceMonitor
           onDecline={() => {
