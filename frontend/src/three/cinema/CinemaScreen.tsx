@@ -62,6 +62,7 @@ export function CinemaScreen({
         transform
         position={[0, 0, 0.06]}
         distanceFactor={7.5}
+        zIndexRange={[25, 0]}
         style={{
           width: '768px',
           height: '432px',

@@ -167,7 +167,7 @@ export function CinemaHall({ onExitClick }: CinemaHallProps) {
           />
         </mesh>
         {exitHovered && (
-          <Html position={[0, 2.3, 0]} center>
+          <Html position={[0, 2.3, 0]} center zIndexRange={[20, 0]}>
             <div className="whitespace-nowrap rounded-md bg-black/85 px-2.5 py-1 text-xs font-medium text-red-300 border border-red-500/40 shadow-lg">
               Leave Cinema Room
             </div>

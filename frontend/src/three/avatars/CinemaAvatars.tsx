@@ -115,7 +115,7 @@ export function CinemaAvatars({
             )}
 
             {/* Floating Username Tag */}
-            <Html position={[0, 1.42, 0.05]} center distanceFactor={11}>
+            <Html position={[0, 1.42, 0.05]} center distanceFactor={11} zIndexRange={[20, 0]}>
               <div
                 className={`pointer-events-none flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium shadow-md backdrop-blur-sm ${
                   seat.isHost

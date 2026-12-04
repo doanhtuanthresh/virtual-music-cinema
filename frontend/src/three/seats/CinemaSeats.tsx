@@ -197,6 +197,7 @@ export function CinemaSeats({
             hoveredPos.position[2],
           ]}
           center
+          zIndexRange={[20, 0]}
         >
           <div className="pointer-events-none whitespace-nowrap rounded-lg border border-amber-500/40 bg-black/90 px-2.5 py-1 text-xs shadow-xl">
             <span className="font-semibold text-amber-300">
