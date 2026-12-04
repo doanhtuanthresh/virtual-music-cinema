@@ -1,11 +1,16 @@
 import { io, Socket } from 'socket.io-client';
-
-const SOCKET_URL = import.meta.env.VITE_SOCKET_URL || import.meta.env.VITE_API_URL || 'http://localhost:4000';
+import { frontendEnv } from '../config/env';
 
 let socketInstance: Socket | null = null;
 let currentToken: string | null = null;
 
 export function getSocket(token: string): Socket {
+  if (frontendEnv.missingRequired.length > 0 || !frontendEnv.socketUrl) {
+    throw new Error(
+      `Socket.IO is misconfigured: missing ${frontendEnv.missingRequired.join(', ') || 'VITE_SOCKET_URL'}.`
+    );
+  }
+
   if (socketInstance && currentToken === token) {
     return socketInstance;
   }
@@ -15,7 +20,7 @@ export function getSocket(token: string): Socket {
   }
 
   currentToken = token;
-  socketInstance = io(SOCKET_URL, {
+  socketInstance = io(frontendEnv.socketUrl, {
     auth: { token },
     transports: ['websocket', 'polling'],
     reconnection: true,

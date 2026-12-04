@@ -3,7 +3,7 @@ import fs from 'fs';
 import { customAlphabet } from 'nanoid';
 import path from 'path';
 import { isSupabaseConfigured } from '../config/env.js';
-import { supabaseAdmin } from '../config/supabase.js';
+import { hydrateFromSupabase, supabaseSync } from './supabaseSync.js';
 import {
   ChatMessage,
   CinemaTheme,
@@ -72,9 +72,29 @@ class RoomService {
   };
 
   private saveTimer: NodeJS.Timeout | null = null;
+  private initialized = false;
 
   constructor() {
-    this.loadFromDisk();
+    if (!isSupabaseConfigured) {
+      this.loadFromDisk();
+      this.initialized = true;
+    }
+  }
+
+  public async init(): Promise<void> {
+    if (this.initialized) return;
+    if (isSupabaseConfigured) {
+      const hydrated = await hydrateFromSupabase(
+        createInitialSeats,
+        (pb) => this.computeEffectivePosition(pb)
+      );
+      if (hydrated) {
+        this.db = hydrated;
+      }
+    } else {
+      this.loadFromDisk();
+    }
+    this.initialized = true;
   }
 
   private loadFromDisk(): void {
@@ -110,6 +130,7 @@ class RoomService {
   }
 
   private schedulePersist(): void {
+    if (isSupabaseConfigured) return;
     if (this.saveTimer) return;
     this.saveTimer = setTimeout(() => {
       this.saveTimer = null;
@@ -118,6 +139,7 @@ class RoomService {
   }
 
   public persistNow(): void {
+    if (isSupabaseConfigured) return;
     try {
       if (!fs.existsSync(DATA_DIR)) {
         fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -137,22 +159,7 @@ class RoomService {
     };
     this.db.users[user.id] = merged;
     this.schedulePersist();
-
-    if (isSupabaseConfigured && supabaseAdmin) {
-      void supabaseAdmin
-        .from('users')
-        .upsert({
-          id: merged.id,
-          username: merged.username,
-          avatar_url: merged.avatarUrl,
-          is_guest: merged.isGuest,
-          is_online: merged.isOnline,
-          last_active: merged.lastActive,
-        })
-        .then(({ error }) => {
-          if (error) console.warn('[Supabase] user upsert:', error.message);
-        });
-    }
+    supabaseSync.upsertUser(merged);
 
     return merged;
   }
@@ -186,6 +193,7 @@ class RoomService {
     }
 
     this.schedulePersist();
+    supabaseSync.upsertUser(user);
     return user;
   }
 
@@ -321,21 +329,7 @@ class RoomService {
     this.recordRoomHistory(host.id, room.id, room.name);
     this.persistNow();
 
-    if (isSupabaseConfigured && supabaseAdmin) {
-      void supabaseAdmin.from('rooms').insert({
-        id: room.id,
-        name: room.name,
-        description: room.description,
-        host_id: room.hostId,
-        is_public: room.isPublic,
-        password_hash: room.passwordHash,
-        max_members: room.maxMembers,
-        theme: room.theme,
-        allow_member_add: room.allowMemberAdd,
-        allow_member_control: room.allowMemberControl,
-        vote_skip_enabled: room.voteSkipEnabled,
-      });
-    }
+    await supabaseSync.createRoomBundle(this.db.rooms[roomId]);
 
     return this.toFullState(this.db.rooms[roomId]);
   }
@@ -380,10 +374,12 @@ class RoomService {
         joinedAt: new Date().toISOString(),
       };
       bundle.members.push(member);
+      supabaseSync.upsertMember(member);
     } else {
       existingMember.isOnline = true;
       existingMember.username = user.username;
       existingMember.avatarUrl = user.avatarUrl;
+      supabaseSync.upsertMember(existingMember);
     }
 
     this.recordRoomHistory(user.id, bundle.room.id, bundle.room.name);
@@ -438,6 +434,8 @@ class RoomService {
 
     // Remove from members
     bundle.members = bundle.members.filter((m) => m.userId !== userId);
+    supabaseSync.releaseSeat(bundle.room.id, userId);
+    supabaseSync.deleteMember(bundle.room.id, userId);
 
     // Remove skip vote if any
     bundle.skipVotes.voterIds = bundle.skipVotes.voterIds.filter((id) => id !== userId);
@@ -452,6 +450,7 @@ class RoomService {
         bundle.playback.currentPositionSec = this.computeEffectivePosition(bundle.playback);
         bundle.playback.isPlaying = false;
         bundle.playback.updatedAt = new Date().toISOString();
+        supabaseSync.upsertPlaybackState(bundle.playback);
       }
       this.schedulePersist();
       return {
@@ -481,6 +480,9 @@ class RoomService {
         for (const seat of bundle.seats) {
           seat.isHost = seat.userId === nextHost.userId;
         }
+        supabaseSync.upsertMember(nextHost);
+        supabaseSync.updateRoom(bundle.room);
+        supabaseSync.upsertPlaybackState(bundle.playback);
       }
     }
 
@@ -538,6 +540,7 @@ class RoomService {
     member.seatId = seatId;
 
     this.schedulePersist();
+    supabaseSync.claimSeat(bundle.room.id, seatId, userId);
     return bundle.seats;
   }
 
@@ -559,6 +562,7 @@ class RoomService {
     }
 
     this.schedulePersist();
+    supabaseSync.releaseSeat(bundle.room.id, userId);
     return bundle.seats;
   }
 
@@ -638,7 +642,12 @@ class RoomService {
       autoStarted = true;
     }
 
-    this.schedulePersist();
+    this.persistNow();
+    void supabaseSync.insertQueueItem(item).then(() => {
+      if (autoStarted) {
+        supabaseSync.upsertPlaybackState(bundle.playback);
+      }
+    });
     return {
       item,
       queue: this.getVisibleQueue(bundle),
@@ -665,6 +674,7 @@ class RoomService {
 
     const wasPlaying = bundle.playback.currentQueueItemId === queueItemId;
     bundle.queue = bundle.queue.filter((q) => q.id !== queueItemId);
+    supabaseSync.deleteQueueItem(queueItemId);
 
     if (wasPlaying) {
       const nextPlayback = this.advanceToNext(bundle);
@@ -706,6 +716,7 @@ class RoomService {
 
     bundle.queue.sort((a, b) => a.position - b.position);
     this.schedulePersist();
+    supabaseSync.syncQueueItems(bundle.queue);
     return this.getVisibleQueue(bundle);
   }
 
@@ -773,6 +784,11 @@ class RoomService {
     }
 
     this.schedulePersist();
+    supabaseSync.upsertPlaybackState(bundle.playback);
+    if (trackChanged) {
+      supabaseSync.syncQueueItems(bundle.queue);
+      supabaseSync.clearSkipVotes(bundle.room.id);
+    }
     return {
       playback: this.toPlaybackResponse(bundle.playback),
       queue: this.getVisibleQueue(bundle),
@@ -809,12 +825,20 @@ class RoomService {
 
     if (!bundle.skipVotes.voterIds.includes(userId)) {
       bundle.skipVotes.voterIds.push(userId);
+      supabaseSync.upsertSkipVote(
+        bundle.room.id,
+        bundle.playback.currentQueueItemId,
+        userId
+      );
     }
     bundle.skipVotes.requiredVotes = this.getRequiredSkipVotes(bundle);
 
     let skipped = false;
     if (bundle.skipVotes.voterIds.length >= bundle.skipVotes.requiredVotes) {
       this.advanceToNext(bundle);
+      supabaseSync.upsertPlaybackState(bundle.playback);
+      supabaseSync.syncQueueItems(bundle.queue);
+      supabaseSync.clearSkipVotes(bundle.room.id);
       skipped = true;
     }
 
@@ -853,6 +877,10 @@ class RoomService {
     }
 
     this.schedulePersist();
+    if (oldHost) supabaseSync.upsertMember(oldHost);
+    supabaseSync.upsertMember(target);
+    supabaseSync.updateRoom(bundle.room);
+    supabaseSync.upsertPlaybackState(bundle.playback);
     return this.toFullState(bundle);
   }
 
@@ -908,6 +936,7 @@ class RoomService {
     });
 
     this.schedulePersist();
+    supabaseSync.updateRoom(bundle.room);
     return this.toFullState(bundle);
   }
 
@@ -920,6 +949,8 @@ class RoomService {
     bundle.room.isActive = false;
     bundle.playback.isPlaying = false;
     this.persistNow();
+    supabaseSync.updateRoom(bundle.room);
+    supabaseSync.upsertPlaybackState(bundle.playback);
   }
 
   public addChatMessage(
@@ -946,6 +977,7 @@ class RoomService {
     }
 
     this.schedulePersist();
+    supabaseSync.insertMessage(fullMsg);
     return fullMsg;
   }
 
@@ -1125,10 +1157,12 @@ class RoomService {
   }
 
   private recordRoomHistory(userId: string, roomId: string, roomName: string): void {
+    const now = new Date().toISOString();
     const list = this.db.roomHistory[userId] || [];
     const filtered = list.filter((r) => r.roomId !== roomId);
-    filtered.unshift({ roomId, roomName, lastJoinedAt: new Date().toISOString() });
+    filtered.unshift({ roomId, roomName, lastJoinedAt: now });
     this.db.roomHistory[userId] = filtered.slice(0, 20);
+    supabaseSync.upsertRoomHistory(userId, roomId, roomName, now);
   }
 
   private recordListeningHistory(bundle: PersistedRoomBundle, song: Song): void {
@@ -1138,6 +1172,7 @@ class RoomService {
       const list = this.db.listeningHistory[member.userId] || [];
       list.unshift({ song, roomId: bundle.room.id, playedAt: now });
       this.db.listeningHistory[member.userId] = list.slice(0, 50);
+      void supabaseSync.insertListeningHistory(member.userId, song, bundle.room.id, now);
     }
   }
 }

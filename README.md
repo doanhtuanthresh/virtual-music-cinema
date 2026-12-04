@@ -83,14 +83,36 @@ A full-stack 3D multiplayer virtual cinema web application where friends can cre
 2. Run `database/migrations/001_initial_schema.sql` and `database/migrations/002_rls_and_functions.sql` in the SQL Editor.
 3. Copy `Project URL`, `anon public` key, and `service_role` key (keep `service_role` strictly on the backend!).
 
-### 2. Backend (Render or Railway)
-- Root Directory: `backend`
-- Build Command: `npm install && npm run build`
-- Start Command: `npm start`
-- Environment Variables: `PORT`, `CORS_ORIGINS` (your Vercel URL), `JWT_SECRET`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `YOUTUBE_API_KEY`.
+### 2. Backend (Render)
+Use the included [render.yaml](render.yaml) Blueprint or configure a Web Service manually:
+- **Root Directory**: `backend`
+- **Build Command**: `npm install && npm run build`
+- **Start Command**: `npm start`
+- **Health Check Path**: `/api/health`
+- **Environment Variables** (`NODE_ENV=production` validates these on startup):
+  - `NODE_ENV=production`
+  - `JWT_SECRET` (random string, min 16 chars)
+  - `FRONTEND_URL=https://your-app.vercel.app`
+  - `CORS_ORIGINS=https://your-app.vercel.app`
+  - `SUPABASE_URL`
+  - `SUPABASE_SERVICE_ROLE_KEY`
+  - `YOUTUBE_API_KEY` (optional; direct URLs work via oEmbed without it)
+
+Verify the backend is healthy and connected to Supabase:
+```bash
+curl https://your-backend.onrender.com/api/health
+```
+Expected JSON includes `"ok": true` and `"persistence": "supabase"`.
 
 ### 3. Frontend (Vercel)
-- Root Directory: `frontend`
-- Build Command: `npm run build`
-- Output Directory: `dist`
-- Environment Variables: `VITE_API_URL`, `VITE_SOCKET_URL`, `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`.
+- **Root Directory**: `frontend`
+- **Framework Preset**: `Vite`
+- **Build Command**: `npm run build`
+- **Output Directory**: `dist`
+- **Environment Variables** (Production & Preview):
+  - `VITE_API_URL=https://your-backend.onrender.com`
+  - `VITE_SOCKET_URL=https://your-backend.onrender.com`
+  - `VITE_SUPABASE_URL=https://your-project-id.supabase.co`
+  - `VITE_SUPABASE_ANON_KEY=your-supabase-anon-key`
+
+> **Important**: Never use `localhost` in Vercel production environment variables. The frontend validates `VITE_API_URL` and `VITE_SOCKET_URL` at startup and will show a configuration error instead of silently calling `localhost`.

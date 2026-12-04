@@ -1,15 +1,21 @@
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000';
+import { frontendEnv } from '../config/env';
 
 export function getApiBaseUrl(): string {
-  return API_URL;
+  return frontendEnv.apiUrl;
 }
 
 export async function apiRequest<T>(
   path: string,
   options: RequestInit & { token?: string | null } = {}
 ): Promise<T> {
+  if (frontendEnv.missingRequired.length > 0 || !frontendEnv.apiUrl) {
+    throw new Error(
+      `Frontend is misconfigured: missing ${frontendEnv.missingRequired.join(', ') || 'VITE_API_URL'}.`
+    );
+  }
+
   const { token, headers, ...rest } = options;
-  const resp = await fetch(`${API_URL}${path}`, {
+  const resp = await fetch(`${frontendEnv.apiUrl}${path}`, {
     ...rest,
     headers: {
       'Content-Type': 'application/json',
